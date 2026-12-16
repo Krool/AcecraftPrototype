@@ -25,6 +25,7 @@ import { networkSystem, MessageType } from '../systems/NetworkSystem'
 import { partySystem, PartySlot } from '../systems/PartySystem'
 import { Analytics } from '../analytics'
 import { shakeCamera, motionEffectsAllowed } from '../game/FeelSettings'
+import { GlowLayer } from '../game/GlowLayer'
 
 // XP requirements for each level (index 0 = level 1→2, index 1 = level 2→3, etc.)
 // Curve accelerates significantly starting at level 6, much steeper in late game
@@ -79,6 +80,10 @@ export default class GameScene extends Phaser.Scene {
   private xpDrops!: XPDropGroup
   private creditDrops!: CreditDropGroup
   private powerUps!: PowerUpGroup
+  private bulletGlow!: GlowLayer
+  private xpGlow!: GlowLayer
+  private creditGlow!: GlowLayer
+  private powerUpGlow!: GlowLayer
   private damageZones: DamageZone[] = []
   private coopNetworkHandlers: { eventType: string; handler: (data: any, senderId?: string) => void }[] = []
   private campaignManager!: CampaignManager
@@ -973,6 +978,12 @@ export default class GameScene extends Phaser.Scene {
 
     // Create power-up group (start small, grows dynamically)
     this.powerUps = new PowerUpGroup(this, 50)
+
+    // Soft additive glows behind player bullets and pickups (hard-capped pools)
+    this.bulletGlow = new GlowLayer(this, 60, 0.45, 0.22, 0x88ccff)
+    this.xpGlow = new GlowLayer(this, 40, 0.4, 0.3, 0x00ddff)
+    this.creditGlow = new GlowLayer(this, 30, 0.4, 0.3, 0xffcc33)
+    this.powerUpGlow = new GlowLayer(this, 10, 0.7, 0.3, 0xff88ff)
 
     // Campaign manager already initialized earlier for background creation
 
@@ -3744,6 +3755,10 @@ export default class GameScene extends Phaser.Scene {
       }
 
       this.powerUps.update()
+      this.bulletGlow.sync(this.projectiles.getChildren())
+      this.xpGlow.sync(this.xpDrops.getChildren())
+      this.creditGlow.sync(this.creditDrops.getChildren())
+      this.powerUpGlow.sync(this.powerUps.getChildren())
 
       // Update damage zones (use in-place removal to reduce GC pressure)
       for (let i = this.damageZones.length - 1; i >= 0; i--) {
