@@ -29,3 +29,9 @@ export function shakeCamera(camera: Phaser.Cameras.Scene2D.Camera, duration: num
   if (!motionEffectsAllowed()) return
   camera.shake(duration, intensity)
 }
+
+/** Camera flash, skipped when the OS asks for reduced motion (independent of the shake toggle). */
+export function flashCamera(camera: Phaser.Cameras.Scene2D.Camera, ...args: Parameters<Phaser.Cameras.Scene2D.Camera["flash"]>): void {
+  if (prefersReducedMotion()) return
+  camera.flash(...args)
+}

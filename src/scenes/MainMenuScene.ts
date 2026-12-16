@@ -571,6 +571,7 @@ export default class MainMenuScene extends Phaser.Scene {
     shakeToggle.on('pointerover', () => shakeToggle.setColor('#ffffff'))
     shakeToggle.on('pointerout', () => shakeToggle.setColor('#888888'))
     shakeToggle.on('pointerdown', () => {
+      if (prefersReducedMotion()) return // the OS setting wins; the label already says so
       soundManager.play(SoundType.BUTTON_CLICK)
       setShakeEnabled(!isShakeEnabled())
       shakeToggle.setText(shakeLabel())

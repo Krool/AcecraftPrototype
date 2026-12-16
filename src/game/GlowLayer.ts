@@ -16,7 +16,9 @@ export class GlowLayer {
     private cap: number,
     private scale: number,
     private alpha: number,
-    private tint: number
+    private tint: number,
+    /** Fixed depth; when omitted, one below the first object it is parked under. */
+    private depth?: number
   ) {
     GlowLayer.ensureTexture(scene)
   }
@@ -52,9 +54,10 @@ export class GlowLayer {
           .setAlpha(this.alpha)
           .setTint(this.tint)
           .setScale(this.scale)
+          .setDepth(this.depth ?? c.depth - 1) // once: a depth change queues a display-list sort
         this.images.push(img)
       }
-      img.setPosition(c.x, c.y).setDepth(c.depth - 1).setVisible(true)
+      img.setPosition(c.x, c.y).setVisible(true)
       used++
     }
     for (let j = used; j < this.images.length; j++) {

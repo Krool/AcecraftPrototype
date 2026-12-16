@@ -24,7 +24,7 @@ import { PLAYER, WAVE_SPAWNING, COMBAT, ALLIES, FROST_HASTE, CHESTS, LAYOUT } fr
 import { networkSystem, MessageType } from '../systems/NetworkSystem'
 import { partySystem, PartySlot } from '../systems/PartySystem'
 import { Analytics } from '../analytics'
-import { shakeCamera, motionEffectsAllowed } from '../game/FeelSettings'
+import { shakeCamera, flashCamera, motionEffectsAllowed } from '../game/FeelSettings'
 import { GlowLayer } from '../game/GlowLayer'
 
 // XP requirements for each level (index 0 = level 1→2, index 1 = level 2→3, etc.)
@@ -980,10 +980,13 @@ export default class GameScene extends Phaser.Scene {
     this.powerUps = new PowerUpGroup(this, 50)
 
     // Soft additive glows behind player bullets and pickups (hard-capped pools)
-    this.bulletGlow = new GlowLayer(this, 60, 0.45, 0.22, 0x88ccff)
-    this.xpGlow = new GlowLayer(this, 40, 0.4, 0.3, 0x00ddff)
-    this.creditGlow = new GlowLayer(this, 30, 0.4, 0.3, 0xffcc33)
+    this.bulletGlow = new GlowLayer(this, 60, 0.45, 0.22, 0x88ccff, 9) // under enemy bullets (10) and enemies (15)
+    this.xpGlow = new GlowLayer(this, 40, 0.4, 0.3, 0x00ddff, 24) // under the ship (25)
+    this.creditGlow = new GlowLayer(this, 30, 0.4, 0.3, 0xffcc33, 24)
     this.powerUpGlow = new GlowLayer(this, 10, 0.7, 0.3, 0xff88ff)
+
+    // Sync glows after Arcade writes positions (POST_UPDATE), so they do not trail by a frame
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.syncGlows, this)
 
     // Campaign manager already initialized earlier for background creation
 
@@ -1074,6 +1077,7 @@ export default class GameScene extends Phaser.Scene {
 
     // Setup event listeners (remove first to prevent duplicates)
     this.events.off('enemyDied', this.handleEnemyDied, this)
+    this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.syncGlows, this)
     this.events.off('xpCollected', this.handleXPCollected, this)
     this.events.off('creditCollected', this.handleCreditCollected, this)
     this.events.off('enemyExplosion', this.handleEnemyExplosion, this)
@@ -3755,10 +3759,6 @@ export default class GameScene extends Phaser.Scene {
       }
 
       this.powerUps.update()
-      this.bulletGlow.sync(this.projectiles.getChildren())
-      this.xpGlow.sync(this.xpDrops.getChildren())
-      this.creditGlow.sync(this.creditDrops.getChildren())
-      this.powerUpGlow.sync(this.powerUps.getChildren())
 
       // Update damage zones (use in-place removal to reduce GC pressure)
       for (let i = this.damageZones.length - 1; i >= 0; i--) {
@@ -6159,7 +6159,7 @@ export default class GameScene extends Phaser.Scene {
             ease: 'Quad.easeOut',
             onComplete: () => {
               // Screen flash
-              this.cameras.main.flash(200, 255, 215, 0, false, undefined, 0.5)
+              flashCamera(this.cameras.main, 200, 255, 215, 0, false, undefined, 0.5)
 
               // Multiple sparkle rings
               for (let ring = 0; ring < 3; ring++) {
@@ -7938,10 +7938,11 @@ export default class GameScene extends Phaser.Scene {
 
     // Damage player (boss collision deals 3x damage before armor reduction)
     const collisionDamage = (isBoss || isMiniBoss) ? 30 : 10
+    this.hitStopMs = 0
     this.takeDamage(collisionDamage)
 
-    // Set last hit time for invulnerability
-    this.lastHitTime = this.time.now
+    // Set last hit time for invulnerability (pushed past the freeze, which runs on this clock)
+    this.lastHitTime = this.time.now + this.hitStopMs
 
     // Contact damage to enemy
 
@@ -7996,7 +7997,7 @@ export default class GameScene extends Phaser.Scene {
         })
 
         // Screen flash
-        this.cameras.main.flash(300, 255, 255, 0)
+        flashCamera(this.cameras.main, 300, 255, 255, 0)
 
         // Broadcast nuke effect to partner in coop
         if (this.isCoopMode) {
@@ -8083,7 +8084,7 @@ export default class GameScene extends Phaser.Scene {
         // Only show visual feedback and text if health actually changed
         if (actualHealAmount > 0) {
           // Visual feedback - flash green
-          this.cameras.main.flash(200, 0, 255, 0)
+          flashCamera(this.cameras.main, 200, 0, 255, 0)
 
           // Show healing text at the correct player's position
           const healText = this.add.text(
@@ -8290,19 +8291,30 @@ export default class GameScene extends Phaser.Scene {
 
   /**
    * Brief freeze (physics + tweens) for rare big moments: boss kill, player hit.
-   * Skipped under reduced motion / shake off, while already stopped, or while paused.
+   * Skipped in co-op (the partner is not frozen), under reduced motion / shake off, while already
+   * stopped, or while paused. Returns true when a freeze started.
    */
   private hitStopUntil = 0
-  private hitStop(ms: number) {
-    if (!motionEffectsAllowed() || this.isPaused || performance.now() < this.hitStopUntil) return
+  private hitStopMs = 0 // length of the freeze the last takeDamage started, to credit back to invulnerability
+  private hitStop(ms: number): boolean {
+    if (this.isCoopMode || !motionEffectsAllowed() || this.isPaused || performance.now() < this.hitStopUntil) return false
     this.hitStopUntil = performance.now() + ms + 300 // cooldown so repeated hits never chain freezes
     this.physics.pause()
     this.tweens.timeScale = 0
-    window.setTimeout(() => {
-      if (!this.sys || !this.sys.isActive()) return
+    // Scene clock: pauses with the scene, cleared on shutdown, ignores physics.pause and tweens.timeScale
+    this.time.delayedCall(ms, () => {
       this.tweens.timeScale = 1
       if (!this.isPaused) this.physics.resume()
-    }, ms)
+    })
+    return true
+  }
+
+  private syncGlows() {
+    if (this.isPaused) return
+    this.bulletGlow.sync(this.projectiles.getChildren())
+    this.xpGlow.sync(this.xpDrops.getChildren())
+    this.creditGlow.sync(this.creditDrops.getChildren())
+    this.powerUpGlow.sync(this.powerUps.getChildren())
   }
 
   private takeDamage(amount: number) {
@@ -8344,7 +8356,7 @@ export default class GameScene extends Phaser.Scene {
 
     // Screen shake on damage
     shakeCamera(this.cameras.main, 200, 0.01)
-    this.hitStop(60)
+    this.hitStopMs = this.hitStop(60) ? 60 : 0
 
     // Check for game over
     if (this.health <= 0) {
@@ -10467,7 +10479,7 @@ export default class GameScene extends Phaser.Scene {
 
         // Show NUKE flash effect
         if (data.powerUpType === PowerUpType.NUKE) {
-          this.cameras.main.flash(300, 255, 255, 0)
+          flashCamera(this.cameras.main, 300, 255, 255, 0)
           soundManager.play(SoundType.POWERUP_PICKUP)
         }
         return
