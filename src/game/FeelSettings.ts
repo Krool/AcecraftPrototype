@@ -1,3 +1,4 @@
+import type Phaser from 'phaser'
 /**
  * Screen shake / hit stop settings. Both are suppressed when the OS asks for reduced motion.
  * localStorage key is prefixed with the repo name (all krool.github.io games share one origin).
