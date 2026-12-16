@@ -24,6 +24,7 @@ import { PLAYER, WAVE_SPAWNING, COMBAT, ALLIES, FROST_HASTE, CHESTS, LAYOUT } fr
 import { networkSystem, MessageType } from '../systems/NetworkSystem'
 import { partySystem, PartySlot } from '../systems/PartySystem'
 import { Analytics } from '../analytics'
+import { shakeCamera, motionEffectsAllowed } from '../game/FeelSettings'
 
 // XP requirements for each level (index 0 = level 1→2, index 1 = level 2→3, etc.)
 // Curve accelerates significantly starting at level 6, much steeper in late game
@@ -3946,6 +3947,7 @@ export default class GameScene extends Phaser.Scene {
     const isMiniBoss = this.isMiniBossType(data.type)
 
     if (isBoss || isMiniBoss) {
+      this.hitStop(70)
       // Boss/Mini-boss drops: spawn lots of XP, credits, and guaranteed health pack
       const xpDropCount = isBoss ? 15 : 8 // Boss drops 15 XP items, Mini-boss drops 8
       const creditDropCount = isBoss ? 10 : 5 // Boss drops 10 credit items, Mini-boss drops 5
@@ -4725,7 +4727,7 @@ export default class GameScene extends Phaser.Scene {
     this.playerStats.pickupRadius = this.preBossPickupRadius * 5
 
     // Screen shake
-    this.cameras.main.shake(500, 0.02)
+    shakeCamera(this.cameras.main, 500, 0.02)
 
     // Create multiple explosions in sequence
     const explosionCount = 8
@@ -4736,7 +4738,7 @@ export default class GameScene extends Phaser.Scene {
         this.createExplosionEffect(x + offsetX, y + offsetY)
 
         // Additional screen shake for each explosion
-        this.cameras.main.shake(100, 0.01)
+        shakeCamera(this.cameras.main, 100, 0.01)
       })
     }
 
@@ -8271,6 +8273,23 @@ export default class GameScene extends Phaser.Scene {
     })
   }
 
+  /**
+   * Brief freeze (physics + tweens) for rare big moments: boss kill, player hit.
+   * Skipped under reduced motion / shake off, while already stopped, or while paused.
+   */
+  private hitStopUntil = 0
+  private hitStop(ms: number) {
+    if (!motionEffectsAllowed() || this.isPaused || performance.now() < this.hitStopUntil) return
+    this.hitStopUntil = performance.now() + ms + 300 // cooldown so repeated hits never chain freezes
+    this.physics.pause()
+    this.tweens.timeScale = 0
+    window.setTimeout(() => {
+      if (!this.sys || !this.sys.isActive()) return
+      this.tweens.timeScale = 1
+      if (!this.isPaused) this.physics.resume()
+    }, ms)
+  }
+
   private takeDamage(amount: number) {
     // Shield blocks damage
     if (this.hasShield) {
@@ -8309,7 +8328,8 @@ export default class GameScene extends Phaser.Scene {
     this.resetCombo()
 
     // Screen shake on damage
-    this.cameras.main.shake(200, 0.01)
+    shakeCamera(this.cameras.main, 200, 0.01)
+    this.hitStop(60)
 
     // Check for game over
     if (this.health <= 0) {
@@ -9175,7 +9195,7 @@ export default class GameScene extends Phaser.Scene {
     if (distance <= data.radius) {
       this.takeDamage(data.damage)
       // Screen shake
-      this.cameras.main.shake(300, 0.015)
+      shakeCamera(this.cameras.main, 300, 0.015)
     }
 
     // Check if player2 is in explosion radius (coop mode)

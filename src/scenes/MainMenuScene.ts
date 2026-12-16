@@ -3,6 +3,7 @@ import { GameState } from '../game/GameState'
 import { BuildingType } from '../game/Building'
 import { CAMPAIGN_LEVELS } from '../game/Campaign'
 import { soundManager, SoundType } from '../game/SoundManager'
+import { isShakeEnabled, setShakeEnabled, prefersReducedMotion } from '../game/FeelSettings'
 import { CHARACTER_CONFIGS, CharacterType } from '../game/Character'
 import { gameProgression } from '../game/GameProgression'
 import { partySystem, PartyState } from '../systems/PartySystem'
@@ -549,6 +550,30 @@ export default class MainMenuScene extends Phaser.Scene {
 
     privacyLink.on('pointerdown', () => {
       window.open(`${import.meta.env.BASE_URL}privacy.html`, '_blank', 'noopener')
+    })
+
+    // Screen shake toggle (bottom center). Also gates hit stop; OS reduced-motion overrides it.
+    const shakeLabel = () =>
+      prefersReducedMotion()
+        ? 'Screen Shake: OFF (system)'
+        : `Screen Shake: ${isShakeEnabled() ? 'ON' : 'OFF'}`
+    const shakeToggle = this.add.text(
+      this.cameras.main.centerX,
+      this.cameras.main.height - 10,
+      shakeLabel(),
+      {
+        fontFamily: 'Courier New',
+        fontSize: '12px',
+        color: '#888888',
+      }
+    ).setOrigin(0.5, 1).setInteractive({ useHandCursor: true })
+
+    shakeToggle.on('pointerover', () => shakeToggle.setColor('#ffffff'))
+    shakeToggle.on('pointerout', () => shakeToggle.setColor('#888888'))
+    shakeToggle.on('pointerdown', () => {
+      soundManager.play(SoundType.BUTTON_CLICK)
+      setShakeEnabled(!isShakeEnabled())
+      shakeToggle.setText(shakeLabel())
     })
 
     // Reset button (bottom right)
