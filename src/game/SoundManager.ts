@@ -46,6 +46,23 @@ export enum SoundType {
   UPGRADE_PURCHASED = 'UPGRADE_PURCHASED',
 }
 
+// Frequent sounds get +/-4% pitch variation (ZzFX param 2 is frequency)
+const PITCH_SPREAD = 0.04
+const PITCH_VARIED = new Set<SoundType>([
+  SoundType.PLAYER_SHOOT_BASIC,
+  SoundType.PLAYER_SHOOT_LASER,
+  SoundType.PLAYER_SHOOT_MISSILE,
+  SoundType.PLAYER_SHOOT_PLASMA,
+  SoundType.ENEMY_HIT,
+  SoundType.ENEMY_HIT_1,
+  SoundType.ENEMY_HIT_2,
+  SoundType.ENEMY_HIT_3,
+  SoundType.ENEMY_HIT_4,
+  SoundType.ENEMY_HIT_5,
+  SoundType.XP_PICKUP,
+  SoundType.CREDIT_PICKUP,
+])
+
 // ZzFX sound definitions - tuned for 8-bit retro aesthetic
 const SOUND_DEFINITIONS: Record<SoundType, number[]> = {
   // === COMBAT SOUNDS ===
@@ -174,6 +191,11 @@ export class SoundManager {
       // Create a modified sound definition with adjusted volume
       const modifiedDef = [...soundDef]
       modifiedDef[0] = finalVolume
+
+      // Small random pitch spread on frequent sounds so repeats do not sound identical
+      if (PITCH_VARIED.has(soundType)) {
+        modifiedDef[2] = modifiedDef[2] * (1 + (Math.random() * 2 - 1) * PITCH_SPREAD)
+      }
 
       // Play the sound using ZzFX
       if (typeof zzfx === 'function') {
