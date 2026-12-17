@@ -7,6 +7,9 @@ import { isShakeEnabled, setShakeEnabled, prefersReducedMotion } from '../game/F
 import { CHARACTER_CONFIGS, CharacterType } from '../game/Character'
 import { gameProgression } from '../game/GameProgression'
 import { partySystem, PartyState } from '../systems/PartySystem'
+import { openFeedback, feedbackAvailable } from '../feedback/feedbackBox'
+
+const GAME_VERSION = '0.1.0'
 
 // Default 3-character names - real words, clever arrangements
 const DEFAULT_NAMES = [
@@ -520,13 +523,41 @@ export default class MainMenuScene extends Phaser.Scene {
     this.add.text(
       10,
       this.cameras.main.height - 10,
-      'v0.1.0',
+      `v${GAME_VERSION}`,
       {
         fontFamily: 'Courier New',
         fontSize: '12px',
         color: '#555555',
       }
     ).setOrigin(0, 1)
+
+    // Send feedback (a DOM box above the canvas; own row so it never overlaps the bottom line)
+    if (feedbackAvailable()) {
+      const feedbackLink = this.add.text(
+        10,
+        this.cameras.main.height - 30,
+        'Send feedback',
+        {
+          fontFamily: 'Courier New',
+          fontSize: '12px',
+          color: '#888888',
+        }
+      ).setOrigin(0, 1).setInteractive({ useHandCursor: true })
+
+      feedbackLink.on('pointerover', () => feedbackLink.setColor('#ffffff'))
+      feedbackLink.on('pointerout', () => feedbackLink.setColor('#888888'))
+      feedbackLink.on('pointerdown', () => {
+        soundManager.play(SoundType.BUTTON_CLICK)
+        openFeedback({
+          game: 'roguecraft',
+          version: GAME_VERSION,
+          title: 'Roguecraft',
+          // Phaser would preventDefault captured keys (space, arrows) before the textarea sees them
+          onOpen: () => this.input.keyboard?.disableGlobalCapture(),
+          onClose: () => this.input.keyboard?.enableGlobalCapture(),
+        })
+      })
+    }
 
     // Privacy policy link (static page in public/, opens in a new tab)
     const privacyLink = this.add.text(

@@ -142,6 +142,7 @@ roguecraft/
 │   ├── scenes/            # Phaser scenes
 │   │   ├── GameScene.ts   # Main gameplay scene
 │   │   └── LoadingScene.ts
+│   ├── feedback/          # "Send feedback" box (main menu); feedbackBox.ts is a copy of krool-agents/templates/feedback-box.ts
 │   ├── App.tsx            # React app wrapper
 │   └── main.tsx           # Entry point
 ├── public/                # Static assets
