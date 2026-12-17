@@ -8,6 +8,7 @@ import { CHARACTER_CONFIGS, CharacterType } from '../game/Character'
 import { gameProgression } from '../game/GameProgression'
 import { partySystem, PartyState } from '../systems/PartySystem'
 import { openFeedback, feedbackAvailable } from '../feedback/feedbackBox'
+import { FEEDBACK_THEME } from '../feedback/feedbackTheme'
 
 const GAME_VERSION = '0.1.0'
 
@@ -552,6 +553,7 @@ export default class MainMenuScene extends Phaser.Scene {
           game: 'roguecraft',
           version: GAME_VERSION,
           title: 'Roguecraft',
+          theme: FEEDBACK_THEME,
           // Phaser would preventDefault captured keys (space, arrows) before the textarea sees them
           onOpen: () => this.input.keyboard?.disableGlobalCapture(),
           onClose: () => this.input.keyboard?.enableGlobalCapture(),
