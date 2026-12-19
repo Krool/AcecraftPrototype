@@ -16,7 +16,8 @@
  * - The box stops keys from reaching the game while it is open (a game that captures Space or arrows on
  *   window would otherwise eat them), and gives focus back when it closes. A game that runs on its own
  *   clock should pause while it is open: `onOpen` / `onClose`.
- * - The page's Content-Security-Policy, if it has one, needs FEEDBACK_ORIGIN in connect-src.
+ * - The page's Content-Security-Policy, if it has one, needs FEEDBACK_ORIGIN in connect-src. Its style-src
+ *   can stay 'self': the box's styles are an adopted stylesheet, not inline (see injectStyle).
  */
 
 export const FEEDBACK_ORIGIN = 'https://kw-feedback.junk797.workers.dev';
@@ -144,8 +145,12 @@ export function openFeedback(opts: FeedbackOptions): void {
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-labelledby', 'kwfb-title');
+  // An iOS app shell draws the page under the status bar, and a page without viewport-fit=cover reads a
+  // safe-area inset of 0 there (Warlike, Lanecraft), so the box keeps a status bar's height clear itself.
+  if (platformNow() === 'ios') root.style.setProperty('--kwfb-top', '54px');
   const panel = el('form', 'kwfb-panel');
   panel.noValidate = true;
+  panel.tabIndex = -1;
   const title = el('h2', 'kwfb-title', opts.title ? `Feedback on ${opts.title}` : 'Send feedback');
   title.id = 'kwfb-title';
   const lead = el('p', 'kwfb-lead', 'What do you like, what bugs you, what would you add? It goes straight to the developer.');
@@ -204,11 +209,31 @@ export function openFeedback(opts: FeedbackOptions): void {
   text.addEventListener('input', sync);
   sync();
 
+  // Keep the box inside what the player can see. When the iOS keyboard opens, the page scrolls up under it to
+  // show the text field, and a layer fixed to the page went with it: the heading sat under the clock in
+  // Warlike, Lanecraft and Combo Ace (2026-12-19). The layer follows the visible area instead, and below
+  // 600px of it the box drops its lead line and shortens the field.
+  const scrollX0 = window.scrollX;
+  const scrollY0 = window.scrollY;
+  const vv = window.visualViewport;
+  const fit = (): void => {
+    if (!vv) return;
+    Object.assign(root.style, { top: `${vv.offsetTop}px`, left: `${vv.offsetLeft}px`, width: `${vv.width}px`, height: `${vv.height}px`, right: 'auto', bottom: 'auto' });
+    root.classList.toggle('kwfb-tight', vv.height < 600);
+  };
+  vv?.addEventListener('resize', fit);
+  vv?.addEventListener('scroll', fit);
+  fit();
+
   const close = (): void => {
     if (!openBox) return;
     root.remove();
     openBox = null;
     document.removeEventListener('keydown', onDocKey, true);
+    vv?.removeEventListener('resize', fit);
+    vv?.removeEventListener('scroll', fit);
+    // The keyboard can leave the page scrolled, and the game with it.
+    if (window.scrollX !== scrollX0 || window.scrollY !== scrollY0) window.scrollTo(scrollX0, scrollY0);
     before?.focus?.();
     opts.onClose?.(sent);
   };
@@ -274,16 +299,40 @@ export function openFeedback(opts: FeedbackOptions): void {
   document.body.append(root);
   openBox = root;
   opts.onOpen?.();
-  text.focus();
+  // On a touch screen the keyboard waits for a tap in the field, so the whole box shows first.
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  (touch ? panel : text).focus();
 }
 
+let styled = false;
+
+/**
+ * Adds the box's stylesheet once. It is built in script and adopted, not a <style> element: a CSP of
+ * style-src 'self' (Lanecraft's) blocks the element, and the box then opened unstyled, out of sight below the
+ * game, so Send feedback looked dead (2026-12-18). An adopted sheet is not inline style, and every current
+ * browser applies it. Where there is none (iOS before 16.4, a test DOM), the element is the fallback, which
+ * needs 'unsafe-inline' in style-src or no CSP.
+ */
 function injectStyle(): void {
-  if (document.getElementById('kwfb-style')) return;
+  if (styled) return;
+  styled = true;
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(STYLE);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    return;
+  } catch {
+    // No constructed stylesheets here: fall through to the element.
+  }
   const s = document.createElement('style');
   s.id = 'kwfb-style';
-  s.textContent = `
-.kwfb { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  s.textContent = STYLE;
+  document.head.append(s);
+}
+
+const STYLE = `
+.kwfb { position: fixed; inset: 0; z-index: 2147483000; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  padding: max(12px, env(safe-area-inset-top), var(--kwfb-top, 0px)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   background: var(--kwfb-backdrop, rgba(0, 0, 0, 0.6)); color: var(--kwfb-text, #f2f2f2);
   font: 15px/1.4 var(--kwfb-font, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif); }
 .kwfb *, .kwfb *::before, .kwfb *::after { box-sizing: border-box; text-shadow: none; letter-spacing: normal; text-transform: none; }
@@ -321,8 +370,13 @@ function injectStyle(): void {
   color: var(--kwfb-accent-text, #fff); }
 .kwfb .kwfb-btn:disabled { opacity: 0.5; cursor: default; }
 .kwfb .kwfb-btn[hidden] { display: none; }
+.kwfb .kwfb-panel:focus { outline: none; }
+.kwfb.kwfb-tight .kwfb-panel { padding: 12px 16px; }
+.kwfb.kwfb-tight .kwfb-lead { display: none; }
+.kwfb.kwfb-tight .kwfb-stars { margin-bottom: 4px; }
+.kwfb.kwfb-tight .kwfb-text { height: 84px; min-height: 0; }
+.kwfb.kwfb-tight .kwfb-status:empty { min-height: 0; margin: 0; }
+.kwfb.kwfb-tight .kwfb-row { margin-top: 8px; }
 @media (prefers-reduced-motion: no-preference) { .kwfb .kwfb-panel { animation: kwfb-in 160ms ease-out; } }
 @keyframes kwfb-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 `;
-  document.head.append(s);
-}
